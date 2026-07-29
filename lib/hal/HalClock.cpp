@@ -18,6 +18,15 @@ static uint8_t bcdToDec(uint8_t bcd) { return ((bcd >> 4) * 10) + (bcd & 0x0F); 
 static uint8_t decToBcd(uint8_t dec) { return ((dec / 10) << 4) | (dec % 10); }
 
 void HalClock::begin() {
+#if CROSSPOINT_M5PAPERMONO
+  _available = M5.Rtc.isEnabled();
+  LOG_INF("CLK", "RX8130 RTC %s", _available ? "ready" : "not found");
+  if (_available) {
+    uint8_t h, m;
+    getTime(h, m);
+  }
+  return;
+#else
   if (!gpio.deviceIsX3()) {
     _available = false;
     return;
@@ -45,6 +54,7 @@ void HalClock::begin() {
   // Prime the cache with an initial read
   uint8_t h, m;
   getTime(h, m);
+#endif
 }
 
 bool HalClock::getTime(uint8_t& hour, uint8_t& minute) const {
@@ -57,6 +67,21 @@ bool HalClock::getTime(uint8_t& hour, uint8_t& minute) const {
     return true;
   }
 
+#if CROSSPOINT_M5PAPERMONO
+  m5::rtc_time_t rtcTime;
+  if (!M5.Rtc.getTime(&rtcTime) || rtcTime.hours < 0 || rtcTime.hours > 23 || rtcTime.minutes < 0 ||
+      rtcTime.minutes > 59) {
+    if (!_hasCachedTime) return false;
+  } else {
+    _cachedHour = rtcTime.hours;
+    _cachedMinute = rtcTime.minutes;
+    _hasCachedTime = true;
+  }
+  _lastPollMs = now;
+  hour = _cachedHour;
+  minute = _cachedMinute;
+  return true;
+#else
   // Read 3 bytes starting at register 0x00: seconds, minutes, hours
   Wire.beginTransmission(I2C_ADDR_DS3231);
   Wire.write(DS3231_SEC_REG);
@@ -98,6 +123,7 @@ bool HalClock::getTime(uint8_t& hour, uint8_t& minute) const {
   hour = _cachedHour;
   minute = _cachedMinute;
   return true;
+#endif
 }
 
 bool HalClock::formatTime(char* buf, size_t bufSize, uint8_t utcOffsetQuarterHoursBiased, bool use12Hour) const {
@@ -131,6 +157,9 @@ bool HalClock::writeTimeToRTC(uint8_t hour, uint8_t minute, uint8_t second) {
   assert(hour < 24);
   assert(minute < 60);
   assert(second < 60);
+#if CROSSPOINT_M5PAPERMONO
+  M5.Rtc.setTime(m5::rtc_time_t(hour, minute, second));
+#else
   Wire.beginTransmission(I2C_ADDR_DS3231);
   Wire.write(DS3231_SEC_REG);    // Start at register 0x00
   Wire.write(decToBcd(second));  // 0x00: Seconds
@@ -140,6 +169,7 @@ bool HalClock::writeTimeToRTC(uint8_t hour, uint8_t minute, uint8_t second) {
     LOG_ERR("CLK", "Failed to write time to DS3231");
     return false;
   }
+#endif
 
   // Invalidate cache so next read fetches fresh data
   _lastPollMs = 0;

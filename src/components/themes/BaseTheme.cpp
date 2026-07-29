@@ -191,7 +191,25 @@ void BaseTheme::drawSideButtonHints(const GfxRenderer& renderer, const char* top
   constexpr int buttonHeight = 80;                                       // Height on screen (width when rotated)
   constexpr int buttonMargin = 4;
 
-  if (gpio.deviceIsX3()) {
+  if (gpio.deviceIsM5PaperMono()) {
+    // PaperMono has two physical buttons stacked near the upper-left edge.
+    constexpr int topButtonY = 120;
+    constexpr int buttonGap = 8;
+    const char* labels[] = {topBtn, bottomBtn};
+    const int x = buttonMargin;
+
+    for (int i = 0; i < 2; i++) {
+      if (labels[i] != nullptr && labels[i][0] != '\0') {
+        const int y = topButtonY + i * (buttonHeight + buttonGap);
+        renderer.drawRect(x, y, buttonWidth, buttonHeight);
+        const int textWidth = renderer.getTextWidth(SMALL_FONT_ID, labels[i]);
+        const int textHeight = renderer.getTextHeight(SMALL_FONT_ID);
+        const int textX = x + (buttonWidth - textHeight) / 2;
+        const int textY = y + (buttonHeight + textWidth) / 2;
+        renderer.drawTextRotated90CW(SMALL_FONT_ID, textX, textY, labels[i]);
+      }
+    }
+  } else if (gpio.deviceIsX3()) {
     // X3 layout: Up on left side, Down on right side, positioned higher
     constexpr int x3ButtonY = 155;
 

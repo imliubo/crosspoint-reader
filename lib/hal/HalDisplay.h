@@ -1,6 +1,10 @@
 #pragma once
 #include <Arduino.h>
+#if CROSSPOINT_M5PAPERMONO
+#include <M5Unified.h>
+#else
 #include <EInkDisplay.h>
+#endif
 
 class HalDisplay {
  public:
@@ -26,8 +30,13 @@ class HalDisplay {
   void begin(bool seamless = false);
 
   // Display dimensions
+#if CROSSPOINT_M5PAPERMONO
+  static constexpr uint16_t DISPLAY_WIDTH = 800;
+  static constexpr uint16_t DISPLAY_HEIGHT = 480;
+#else
   static constexpr uint16_t DISPLAY_WIDTH = EInkDisplay::DISPLAY_WIDTH;
   static constexpr uint16_t DISPLAY_HEIGHT = EInkDisplay::DISPLAY_HEIGHT;
+#endif
   static constexpr uint16_t DISPLAY_WIDTH_BYTES = DISPLAY_WIDTH / 8;
   static constexpr uint32_t BUFFER_SIZE = DISPLAY_WIDTH_BYTES * DISPLAY_HEIGHT;
 
@@ -80,7 +89,18 @@ class HalDisplay {
   uint32_t getBufferSize() const;
 
  private:
+#if CROSSPOINT_M5PAPERMONO
+  uint8_t* frameBuffer = nullptr;
+  uint8_t* grayscaleBase = nullptr;
+  uint8_t* grayscaleLsb = nullptr;
+  uint8_t* grayscaleMsb = nullptr;
+  bool needsInitialFullRefresh = true;
+
+  bool ensureGrayscaleBuffers();
+  void pushMonochromeBuffer(const uint8_t* buffer);
+#else
   EInkDisplay einkDisplay;
+#endif
 };
 
 extern HalDisplay display;

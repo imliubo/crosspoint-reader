@@ -366,6 +366,7 @@ void CrossPointWebServer::handleStatus() const {
   doc["rssi"] = apMode ? 0 : WiFi.RSSI();
   doc["freeHeap"] = ESP.getFreeHeap();
   doc["uptime"] = millis() / 1000;
+  // M5PaperMono shares Crosspoint's 480x800 X4 content geometry.
   doc["device"] = gpio.deviceIsX3() ? "X3" : "X4";
 
   String json;

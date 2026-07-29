@@ -1,8 +1,12 @@
 #pragma once
 
 #include <Arduino.h>
+#if CROSSPOINT_M5PAPERMONO
+#include <M5Unified.h>
+#else
 #include <BatteryMonitor.h>
 #include <InputManager.h>
+#endif
 #include <Logging.h>
 #include <Wire.h>
 #include <freertos/semphr.h>

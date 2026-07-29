@@ -5,9 +5,163 @@
 #include <Wire.h>
 #include <esp_sleep.h>
 
+#include <algorithm>
+
 // Global HalGPIO instance
 HalGPIO gpio;
 
+#if CROSSPOINT_M5PAPERMONO
+namespace {
+constexpr unsigned long POWER_EVENT_MS = 150;
+constexpr int TOUCH_WIDTH = 480;
+constexpr int TOUCH_HEIGHT = 800;
+constexpr int SOFT_KEY_HEIGHT = 80;
+constexpr uint8_t PAGE_PREVIOUS_PIN = 2;
+constexpr uint8_t PAGE_NEXT_PIN = 3;
+
+uint8_t touchButtonIndex() {
+  static uint8_t activeButton = UINT8_MAX;
+
+  if (M5.Touch.getCount() == 0) {
+    activeButton = UINT8_MAX;
+    return UINT8_MAX;
+  }
+
+  const auto& touch = M5.Touch.getDetail();
+  if (!touch.isPressed()) {
+    activeButton = UINT8_MAX;
+    return UINT8_MAX;
+  }
+
+  if (touch.wasPressed()) {
+    const auto& raw = M5.Touch.getTouchPointRaw();
+    activeButton = UINT8_MAX;
+
+    if (raw.x >= 0 && raw.x < TOUCH_WIDTH && raw.y >= TOUCH_HEIGHT - SOFT_KEY_HEIGHT && raw.y < TOUCH_HEIGHT) {
+      constexpr uint8_t buttons[] = {
+          HalGPIO::BTN_BACK,
+          HalGPIO::BTN_CONFIRM,
+          HalGPIO::BTN_LEFT,
+          HalGPIO::BTN_RIGHT,
+      };
+      activeButton = buttons[raw.x / (TOUCH_WIDTH / 4)];
+    }
+
+    LOG_DBG("TOUCH", "begin raw=(%d,%d) display=(%d,%d) softKey=%d", raw.x, raw.y, touch.x, touch.y,
+            activeButton == UINT8_MAX ? -1 : activeButton);
+  }
+
+  return activeButton;
+}
+}  // namespace
+
+void HalGPIO::begin() {
+  // The official demo waits for the M5IOE1/M5PM1 bus to settle before M5.begin.
+  if (millis() < 500) delay(500 - millis());
+
+  auto cfg = M5.config();
+  cfg.clear_display = false;
+  cfg.internal_mic = false;
+  cfg.internal_spk = false;
+  cfg.internal_imu = false;
+  cfg.external_imu = false;
+  cfg.external_display_value = 0;
+  cfg.fallback_board = m5::board_t::board_M5PaperMono;
+  M5.begin(cfg);
+
+  pinMode(PAGE_PREVIOUS_PIN, INPUT_PULLUP);
+  pinMode(PAGE_NEXT_PIN, INPUT_PULLUP);
+
+  _deviceType = DeviceType::M5PaperMono;
+  lastUsbConnected = isUsbConnected();
+  if (M5.getBoard() != m5::board_t::board_M5PaperMono) {
+    LOG_ERR("HW", "Expected M5PaperMono, detected board=%d", static_cast<int>(M5.getBoard()));
+  } else {
+    LOG_INF("HW", "M5PaperMono detected, display=%dx%d touch=%d", M5.Display.width(), M5.Display.height(),
+            M5.Touch.isEnabled());
+  }
+}
+
+void HalGPIO::update() {
+  M5.update();
+  bool next[BUTTON_COUNT] = {};
+  next[BTN_UP] = digitalRead(PAGE_PREVIOUS_PIN) == LOW;
+  next[BTN_DOWN] = digitalRead(PAGE_NEXT_PIN) == LOW;
+
+  const uint8_t touchButton = touchButtonIndex();
+  if (touchButton < BUTTON_COUNT) next[touchButton] = true;
+
+  const unsigned long now = millis();
+  if (M5.BtnPWR.wasClicked() || M5.BtnPWR.wasHold()) syntheticPowerReleaseAt = now + POWER_EVENT_MS;
+  next[BTN_POWER] = static_cast<long>(syntheticPowerReleaseAt - now) > 0;
+
+  for (uint8_t i = 0; i < BUTTON_COUNT; ++i) {
+    buttonPressed[i] = !buttonState[i] && next[i];
+    buttonReleased[i] = buttonState[i] && !next[i];
+    if (buttonPressed[i]) buttonPressedAt[i] = now;
+    buttonState[i] = next[i];
+  }
+
+  if (buttonPressed[BTN_UP]) LOG_DBG("KEY", "GPIO%d previous pressed", PAGE_PREVIOUS_PIN);
+  if (buttonPressed[BTN_DOWN]) LOG_DBG("KEY", "GPIO%d next pressed", PAGE_NEXT_PIN);
+
+  const bool connected = isUsbConnected();
+  usbStateChanged = (connected != lastUsbConnected);
+  lastUsbConnected = connected;
+}
+
+bool HalGPIO::wasUsbStateChanged() const { return usbStateChanged; }
+bool HalGPIO::isPressed(uint8_t buttonIndex) const { return buttonIndex < BUTTON_COUNT && buttonState[buttonIndex]; }
+bool HalGPIO::wasPressed(uint8_t buttonIndex) const { return buttonIndex < BUTTON_COUNT && buttonPressed[buttonIndex]; }
+bool HalGPIO::wasAnyPressed() const {
+  for (bool pressed : buttonPressed) {
+    if (pressed) return true;
+  }
+  return false;
+}
+bool HalGPIO::wasReleased(uint8_t buttonIndex) const {
+  return buttonIndex < BUTTON_COUNT && buttonReleased[buttonIndex];
+}
+bool HalGPIO::wasAnyReleased() const {
+  for (bool released : buttonReleased) {
+    if (released) return true;
+  }
+  return false;
+}
+unsigned long HalGPIO::getHeldTime() const {
+  const unsigned long now = millis();
+  unsigned long held = 0;
+  for (uint8_t i = 0; i < BUTTON_COUNT; ++i) {
+    if (buttonState[i]) held = std::max(held, now - buttonPressedAt[i]);
+  }
+  return held;
+}
+unsigned long HalGPIO::getPowerButtonHeldTime() const {
+  return buttonState[BTN_POWER] ? millis() - buttonPressedAt[BTN_POWER] : 0;
+}
+
+void HalGPIO::startDeepSleep() {
+  M5.Display.setBrightness(0);
+  M5.Power.powerOff();
+  delay(250);
+  M5.Power.deepSleep(0, true);
+}
+
+void HalGPIO::verifyPowerButtonWakeup(uint16_t requiredDurationMs, bool shortPressAllowed) {
+  (void)requiredDurationMs;
+  (void)shortPressAllowed;
+  // M5PM1 exposes debounced click/hold events rather than continuous key state.
+}
+
+bool HalGPIO::isUsbConnected() const { return M5.Power.getVBUSVoltage() > 4000; }
+
+HalGPIO::WakeupReason HalGPIO::getWakeupReason() const {
+  // M5PM1 owns the physical power latch. A reset after flashing and a normal
+  // power-key boot should both continue into Crosspoint setup.
+  return WakeupReason::Other;
+}
+
+#else
 namespace X3GPIO {
 
 struct X3ProbeResult {
@@ -304,3 +458,4 @@ HalGPIO::WakeupReason HalGPIO::getWakeupReason() const {
   }
   return WakeupReason::Other;
 }
+#endif

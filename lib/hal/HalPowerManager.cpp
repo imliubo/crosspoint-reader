@@ -4,12 +4,45 @@
 #include <WiFi.h>
 #include <esp_sleep.h>
 
+#include <algorithm>
 #include <cassert>
 
 #include "HalGPIO.h"
 
 HalPowerManager powerManager;  // Singleton instance
 
+#if CROSSPOINT_M5PAPERMONO
+void HalPowerManager::begin() {
+  normalFreq = getCpuFrequencyMhz();
+  modeMutex = xSemaphoreCreateMutex();
+  assert(modeMutex != nullptr);
+}
+
+void HalPowerManager::setPowerSaving(bool enabled) {
+  (void)enabled;
+  // ESP32-S3/M5Unified peripherals are not validated at Crosspoint's 10 MHz mode.
+}
+
+void HalPowerManager::startDeepSleep(HalGPIO& gpio) const {
+  while (gpio.isPressed(HalGPIO::BTN_POWER)) {
+    delay(25);
+    gpio.update();
+  }
+  M5.Display.setBrightness(0);
+#ifdef ENABLE_SERIAL_LOG
+  logSerial.end();
+#endif
+  M5.Power.powerOff();
+  delay(250);
+  M5.Power.deepSleep(0, true);
+}
+
+uint16_t HalPowerManager::getBatteryPercentage() const {
+  const int level = M5.Power.getBatteryLevel();
+  return level < 0 ? 0 : static_cast<uint16_t>(std::min(level, 100));
+}
+
+#else
 void HalPowerManager::begin() {
   if (gpio.deviceIsX3()) {
     // X3 uses an I2C fuel gauge for battery monitoring.
@@ -131,6 +164,7 @@ uint16_t HalPowerManager::getBatteryPercentage() const {
   }
   return _batteryCachedPercent / 10;
 }
+#endif
 
 HalPowerManager::Lock::Lock() {
   xSemaphoreTake(powerManager.modeMutex, portMAX_DELAY);

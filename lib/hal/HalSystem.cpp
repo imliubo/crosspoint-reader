@@ -34,6 +34,12 @@ void IRAM_ATTR __wrap_panic_abort(const char* message) {
 }
 
 void IRAM_ATTR __wrap_panic_print_backtrace(const void* frame, int core) {
+#if CROSSPOINT_M5PAPERMONO
+  // RvExcFrame is ESP32-C3 specific. Let the ESP32-S3 Xtensa panic handler
+  // print its native backtrace; the panic reason and ring-buffer logs remain preserved.
+  __real_panic_print_backtrace(frame, core);
+  return;
+#else
   if (!frame) {
     __real_panic_print_backtrace(frame, core);
     return;
@@ -65,6 +71,7 @@ void IRAM_ATTR __wrap_panic_print_backtrace(const void* frame, int core) {
   }
 
   __real_panic_print_backtrace(frame, core);
+#endif
 }
 }
 

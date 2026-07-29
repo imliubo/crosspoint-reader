@@ -1,7 +1,11 @@
 #pragma once
 
 #include <Arduino.h>
+#if CROSSPOINT_M5PAPERMONO
+#include <M5Unified.h>
+#else
 #include <InputManager.h>
+#endif
 
 // Display SPI pins (custom pins for XteinkX4, not hardware SPI defaults)
 #define EPD_SCLK 8   // SPI Clock
@@ -39,7 +43,14 @@
 #define QMI8658_WHO_AM_I_VALUE 0x05  // WHO_AM_I expected value
 
 class HalGPIO {
-#if CROSSPOINT_EMULATED == 0
+#if CROSSPOINT_M5PAPERMONO
+  static constexpr uint8_t BUTTON_COUNT = 7;
+  bool buttonState[BUTTON_COUNT] = {};
+  bool buttonPressed[BUTTON_COUNT] = {};
+  bool buttonReleased[BUTTON_COUNT] = {};
+  unsigned long buttonPressedAt[BUTTON_COUNT] = {};
+  unsigned long syntheticPowerReleaseAt = 0;
+#elif CROSSPOINT_EMULATED == 0
   InputManager inputMgr;
 #endif
 
@@ -47,7 +58,7 @@ class HalGPIO {
   bool usbStateChanged = false;
 
  public:
-  enum class DeviceType : uint8_t { X4, X3 };
+  enum class DeviceType : uint8_t { X4, X3, M5PaperMono };
 
  private:
   DeviceType _deviceType = DeviceType::X4;
@@ -58,6 +69,7 @@ class HalGPIO {
   // Inline device type helpers for cleaner downstream checks
   inline bool deviceIsX3() const { return _deviceType == DeviceType::X3; }
   inline bool deviceIsX4() const { return _deviceType == DeviceType::X4; }
+  inline bool deviceIsM5PaperMono() const { return _deviceType == DeviceType::M5PaperMono; }
 
   // Start button GPIO and setup SPI for screen and SD card
   void begin();

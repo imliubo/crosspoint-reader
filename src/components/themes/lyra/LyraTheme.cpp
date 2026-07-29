@@ -362,7 +362,22 @@ void LyraTheme::drawSideButtonHints(const GfxRenderer& renderer, const char* top
   constexpr int buttonHeight = 78;                                       // Height on screen (width when rotated)
   constexpr int buttonMargin = 0;
 
-  if (gpio.deviceIsX3()) {
+  if (gpio.deviceIsM5PaperMono()) {
+    // PaperMono has two physical buttons stacked near the upper-left edge.
+    constexpr int topButtonY = 120;
+    constexpr int buttonGap = 8;
+    const char* labels[] = {topBtn, bottomBtn};
+    const int x = buttonMargin;
+
+    for (int i = 0; i < 2; i++) {
+      if (labels[i] != nullptr && labels[i][0] != '\0') {
+        const int y = topButtonY + i * (buttonHeight + buttonGap);
+        renderer.drawRoundedRect(x, y, buttonWidth, buttonHeight, 1, cornerRadius, false, true, false, true, true);
+        const int textWidth = renderer.getTextWidth(SMALL_FONT_ID, labels[i]);
+        renderer.drawTextRotated90CW(SMALL_FONT_ID, x, y + (buttonHeight + textWidth) / 2, labels[i]);
+      }
+    }
+  } else if (gpio.deviceIsX3()) {
     // X3 layout: Up on left side, Down on right side, positioned higher
     constexpr int x3ButtonY = 155;
 
